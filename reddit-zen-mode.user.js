@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Reddit Zen Mode
 // @namespace    http://tampermonkey.net/
-// @version      1.0.2
+// @version      1.0.3
 // @description  Добавляет розовую кнопку Zen в шапку Reddit. Скрывает боковые панели, рекламу и лишние элементы, центрирует ленту и включает плавную пошаговую навигацию по одному посту стрелками или колёсиком мыши.
 // @description:en Adds a clean pink Zen toggle in the Reddit header. Hides sidebars, ads, and clutter, centers the feed, and enables smooth one-post-at-a-time navigation via mouse wheel or keyboard arrows.
 // @author       Herman Guilliman (hermanguilliman@proton.me)
@@ -365,7 +365,7 @@
         }
 
         /* Уютное чтение комментариев в Zen-режиме */
-        html.${ZEN_CLASS} shreddit-comment-tree {
+        html.${ZEN_CLASS}:not(.reddit-zen-feed-mode) #main-content {
             padding-bottom: 20vh !important;
         }
 
@@ -503,7 +503,7 @@
         pop.innerHTML = `
             <div class="zen-pop-title">
                 <span>Настройки Zen</span>
-                <span style="font-size:11px;opacity:0.65;font-weight:500;">v1.0.2</span>
+                <span style="font-size:11px;opacity:0.65;font-weight:500;">v1.0.3</span>
             </div>
             <div class="zen-pop-row">
                 <span>Ширина ленты</span>
