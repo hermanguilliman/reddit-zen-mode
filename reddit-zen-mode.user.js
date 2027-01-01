@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Reddit Zen Mode
 // @namespace    http://tampermonkey.net/
-// @version      1.0.1
+// @version      1.0.2
 // @description  Добавляет розовую кнопку Zen в шапку Reddit. Скрывает боковые панели, рекламу и лишние элементы, центрирует ленту и включает плавную пошаговую навигацию по одному посту стрелками или колёсиком мыши.
 // @description:en Adds a clean pink Zen toggle in the Reddit header. Hides sidebars, ads, and clutter, centers the feed, and enables smooth one-post-at-a-time navigation via mouse wheel or keyboard arrows.
 // @author       Herman Guilliman (hermanguilliman@proton.me)
@@ -42,6 +42,7 @@
     let settings = loadSettings();
     let isZenEnabled = localStorage.getItem(STORAGE_KEY) === 'true';
     let activePostEl = null;
+    let pureZenShadowInjected = false;
 
     // Состояние защиты от инерции колёсика / тачпада и зажатых клавиш
     let wheelLockUntil = 0;
@@ -51,7 +52,6 @@
     let keyRepeatLockUntil = 0;
     let galleryRepeatLockUntil = 0;
     let programmaticScrollUntil = 0;
-    let scrollAnimFrame = null;
 
     function loadSettings() {
         try {
@@ -78,10 +78,6 @@
         :root {
             --zen-feed-width: 780px;
             --zen-inactive-opacity: 0.32;
-        }
-
-        html.${ZEN_CLASS} {
-            scroll-behavior: auto !important;
         }
 
         /* --- Надпись "Zen" в шапке: розовая, жирная, выровнена по логотипу --- */
@@ -409,6 +405,8 @@
 
     function applyPureZenShadowStyles() {
         const shouldHide = isZenEnabled && settings.pureZen;
+        if (!shouldHide && !pureZenShadowInjected) return;
+
         document.querySelectorAll('shreddit-post').forEach((post) => {
             if (!post.shadowRoot) return;
             const existing = post.shadowRoot.querySelector('style[data-zen-pure="true"]');
@@ -427,6 +425,8 @@
                 existing.remove();
             }
         });
+
+        pureZenShadowInjected = shouldHide;
     }
 
     // -------------------------------------------------------------------------
@@ -503,7 +503,7 @@
         pop.innerHTML = `
             <div class="zen-pop-title">
                 <span>Настройки Zen</span>
-                <span style="font-size:11px;opacity:0.65;font-weight:500;">v1.0.1</span>
+                <span style="font-size:11px;opacity:0.65;font-weight:500;">v1.0.2</span>
             </div>
             <div class="zen-pop-row">
                 <span>Ширина ленты</span>
@@ -623,7 +623,6 @@
     }
 
     function toggleZenMode(forceState) {
-        cancelSmoothScroll();
         const previousPost = activePostEl;
         isZenEnabled = typeof forceState === 'boolean' ? forceState : !isZenEnabled;
         localStorage.setItem(STORAGE_KEY, String(isZenEnabled));
@@ -782,51 +781,8 @@
     }
 
     // -------------------------------------------------------------------------
-    // 6. Пошаговая навигация и плавная контролируемая прокрутка
+    // 6. Пошаговая навигация по одному посту (нативный плавный скролл)
     // -------------------------------------------------------------------------
-    function cancelSmoothScroll() {
-        if (scrollAnimFrame !== null) {
-            cancelAnimationFrame(scrollAnimFrame);
-            scrollAnimFrame = null;
-        }
-    }
-
-    function smoothScrollTo(targetY, duration = 230) {
-        cancelSmoothScroll();
-        const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-        const clampedTarget = Math.max(0, Math.min(maxScroll, Math.round(targetY)));
-        const startY = window.scrollY;
-        const diff = clampedTarget - startY;
-
-        if (Math.abs(diff) < 2 || duration <= 0) {
-            programmaticScrollUntil = Date.now() + 180;
-            window.scrollTo({ top: clampedTarget, behavior: 'instant' });
-            return;
-        }
-
-        const startTime = performance.now();
-        programmaticScrollUntil = Date.now() + duration + 180;
-
-        function tick(now) {
-            const elapsed = now - startTime;
-            const t = Math.min(1, elapsed / duration);
-            // easeOutCubic: сразу начинает движение без стартовой паузы и мягко останавливается
-            const eased = 1 - Math.pow(1 - t, 3);
-            const currentY = Math.round(startY + diff * eased);
-
-            window.scrollTo({ top: currentY, behavior: 'instant' });
-            programmaticScrollUntil = Date.now() + 180;
-
-            if (t < 1) {
-                scrollAnimFrame = requestAnimationFrame(tick);
-            } else {
-                scrollAnimFrame = null;
-            }
-        }
-
-        scrollAnimFrame = requestAnimationFrame(tick);
-    }
-
     function getFeedPosts() {
         const rawPosts = Array.from(document.querySelectorAll('shreddit-feed shreddit-post'));
         return rawPosts.filter((post) => {
@@ -898,7 +854,12 @@
         }
 
         targetY = Math.max(0, Math.round(targetY));
-        smoothScrollTo(targetY, smooth ? 230 : 0);
+        programmaticScrollUntil = Date.now() + 600;
+
+        window.scrollTo({
+            top: targetY,
+            behavior: smooth ? 'smooth' : 'instant'
+        });
     }
 
     function tryScrollWithinTallPost(direction) {
@@ -912,13 +873,15 @@
 
         if (direction > 0 && rect.bottom > window.innerHeight + 16) {
             const step = Math.min(availH * 0.65, rect.bottom - window.innerHeight + 24);
-            smoothScrollTo(window.scrollY + step, 210);
+            programmaticScrollUntil = Date.now() + 550;
+            window.scrollBy({ top: Math.round(step), behavior: 'smooth' });
             return true;
         }
 
         if (direction < 0 && rect.top < headerH - 16) {
             const step = Math.min(availH * 0.65, headerH + 16 - rect.top);
-            smoothScrollTo(window.scrollY - step, 210);
+            programmaticScrollUntil = Date.now() + 550;
+            window.scrollBy({ top: -Math.round(step), behavior: 'smooth' });
             return true;
         }
 
@@ -940,7 +903,8 @@
         const nextIndex = Math.max(0, Math.min(posts.length - 1, currentIndex + direction));
 
         if (direction > 0 && currentIndex === posts.length - 1) {
-            smoothScrollTo(window.scrollY + 380, 230);
+            programmaticScrollUntil = Date.now() + 550;
+            window.scrollBy({ top: 380, behavior: 'smooth' });
             return;
         }
 
@@ -990,7 +954,7 @@
         }
 
         lastAbsDeltaY = absDelta;
-        wheelLockUntil = now + 340;
+        wheelLockUntil = now + 380;
         inertiaGuardUntil = now + 120;
 
         stepPost(e.deltaY > 0 ? 1 : -1);
@@ -1016,7 +980,6 @@
         if (isUserInteractingWithUI(document.activeElement) || isUserInteractingWithUI(e.target)) return;
         if (hasOpenModal()) return;
 
-        // Клавиша Z (или Alt+Z) — вкл/выкл Zen на любой раскладке (без автоповтора)
         if (e.code === 'KeyZ' && !e.shiftKey) {
             e.preventDefault();
             if (!e.repeat) toggleZenMode();
@@ -1034,7 +997,7 @@
                 return;
             }
             if (stepActiveGallery(dir)) {
-                galleryRepeatLockUntil = now + 200;
+                galleryRepeatLockUntil = now + 220;
                 e.preventDefault();
                 e.stopPropagation();
             }
@@ -1057,7 +1020,8 @@
 
             const now = Date.now();
             if (e.repeat && now < keyRepeatLockUntil) return;
-            keyRepeatLockUntil = now + (e.repeat ? 260 : 180);
+            // 450 мс даёт нативному behavior:'smooth' полностью и плавно завершиться
+            keyRepeatLockUntil = now + 450;
 
             const dir = (e.key === 'ArrowDown' || e.key === 'PageDown') ? 1 : -1;
             stepPost(dir);
@@ -1111,7 +1075,6 @@
         const orig = history[method];
         if (!orig || orig.__zenHooked) return;
         const wrapped = function (...args) {
-            cancelSmoothScroll();
             const res = orig.apply(this, args);
             closeSettingsPopover();
             setTimeout(syncState, 150);
@@ -1130,7 +1093,6 @@
         window.addEventListener('keyup', onKeyUp, { capture: true });
         window.addEventListener('scroll', onScroll, { passive: true });
         window.addEventListener('popstate', () => {
-            cancelSmoothScroll();
             closeSettingsPopover();
             setTimeout(syncState, 150);
         });
