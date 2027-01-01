@@ -1,6 +1,6 @@
 # Reddit Zen Mode
 
-![Version](https://img.shields.io/badge/version-1.0.3-ff7eb3?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.0.5-ff7eb3?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)
 ![Tampermonkey](https://img.shields.io/badge/userscript-Tampermonkey%20%7C%20Violentmonkey-00485B?style=flat-square)
 
