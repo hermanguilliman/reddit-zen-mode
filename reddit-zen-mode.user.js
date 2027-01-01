@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Reddit Zen Mode
 // @namespace    http://tampermonkey.net/
-// @version      1.0.0
+// @version      1.0.1
 // @description  Добавляет розовую кнопку Zen в шапку Reddit. Скрывает боковые панели, рекламу и лишние элементы, центрирует ленту и включает плавную пошаговую навигацию по одному посту стрелками или колёсиком мыши.
 // @description:en Adds a clean pink Zen toggle in the Reddit header. Hides sidebars, ads, and clutter, centers the feed, and enables smooth one-post-at-a-time navigation via mouse wheel or keyboard arrows.
 // @author       Herman Guilliman (hermanguilliman@proton.me)
@@ -43,12 +43,15 @@
     let isZenEnabled = localStorage.getItem(STORAGE_KEY) === 'true';
     let activePostEl = null;
 
-    // Состояние защиты от инерции колёсика / тачпада
+    // Состояние защиты от инерции колёсика / тачпада и зажатых клавиш
     let wheelLockUntil = 0;
     let inertiaGuardUntil = 0;
     let lastWheelTime = 0;
     let lastAbsDeltaY = 0;
+    let keyRepeatLockUntil = 0;
+    let galleryRepeatLockUntil = 0;
     let programmaticScrollUntil = 0;
+    let scrollAnimFrame = null;
 
     function loadSettings() {
         try {
@@ -75,6 +78,10 @@
         :root {
             --zen-feed-width: 780px;
             --zen-inactive-opacity: 0.32;
+        }
+
+        html.${ZEN_CLASS} {
+            scroll-behavior: auto !important;
         }
 
         /* --- Надпись "Zen" в шапке: розовая, жирная, выровнена по логотипу --- */
@@ -496,7 +503,7 @@
         pop.innerHTML = `
             <div class="zen-pop-title">
                 <span>Настройки Zen</span>
-                <span style="font-size:11px;opacity:0.65;font-weight:500;">v1.0.0</span>
+                <span style="font-size:11px;opacity:0.65;font-weight:500;">v1.0.1</span>
             </div>
             <div class="zen-pop-row">
                 <span>Ширина ленты</span>
@@ -616,6 +623,7 @@
     }
 
     function toggleZenMode(forceState) {
+        cancelSmoothScroll();
         const previousPost = activePostEl;
         isZenEnabled = typeof forceState === 'boolean' ? forceState : !isZenEnabled;
         localStorage.setItem(STORAGE_KEY, String(isZenEnabled));
@@ -707,7 +715,6 @@
             return false;
         }
         const rect = btn.getBoundingClientRect();
-        // Исключаем мелкие точки-индикаторы пагинации
         return rect.width >= 20 && rect.height >= 20;
     }
 
@@ -725,7 +732,6 @@
             ? 'button[aria-label*="next" i], button[aria-label*="следующ" i], button[aria-label*="вперёд" i], button[aria-label*="вперед" i], a[aria-label*="next" i], a[aria-label*="следующ" i], [slot="nextButton"], [slot="next-button"], [part*="next" i]'
             : 'button[aria-label*="prev" i], button[aria-label*="предыдущ" i], button[aria-label*="назад" i], a[aria-label*="prev" i], a[aria-label*="предыдущ" i], [slot="prevButton"], [slot="prev-button"], [part*="prev" i]';
 
-        // 1. Сначала пробуем семантический поиск кнопок (EN / RU / слоты)
         for (const carousel of carousels) {
             const semanticBtns = findElementsDeep(carousel, semanticSelector);
             const target = semanticBtns.find(isCarouselButtonAvailable);
@@ -735,7 +741,6 @@
             }
         }
 
-        // 2. Языконезависимый fallback: ищем кнопку на левой/правой половине карусели
         for (const carousel of carousels) {
             const cRect = carousel.getBoundingClientRect();
             if (cRect.width < 60 || cRect.height < 60) continue;
@@ -760,8 +765,6 @@
             }
         }
 
-        // Если галерея в посте есть, но мы уже на первом/последнем слайде — всё равно
-        // перехватываем стрелку, чтобы страница не дёргалась
         return true;
     }
 
@@ -779,8 +782,51 @@
     }
 
     // -------------------------------------------------------------------------
-    // 6. Пошаговая навигация по одному посту
+    // 6. Пошаговая навигация и плавная контролируемая прокрутка
     // -------------------------------------------------------------------------
+    function cancelSmoothScroll() {
+        if (scrollAnimFrame !== null) {
+            cancelAnimationFrame(scrollAnimFrame);
+            scrollAnimFrame = null;
+        }
+    }
+
+    function smoothScrollTo(targetY, duration = 230) {
+        cancelSmoothScroll();
+        const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+        const clampedTarget = Math.max(0, Math.min(maxScroll, Math.round(targetY)));
+        const startY = window.scrollY;
+        const diff = clampedTarget - startY;
+
+        if (Math.abs(diff) < 2 || duration <= 0) {
+            programmaticScrollUntil = Date.now() + 180;
+            window.scrollTo({ top: clampedTarget, behavior: 'instant' });
+            return;
+        }
+
+        const startTime = performance.now();
+        programmaticScrollUntil = Date.now() + duration + 180;
+
+        function tick(now) {
+            const elapsed = now - startTime;
+            const t = Math.min(1, elapsed / duration);
+            // easeOutCubic: сразу начинает движение без стартовой паузы и мягко останавливается
+            const eased = 1 - Math.pow(1 - t, 3);
+            const currentY = Math.round(startY + diff * eased);
+
+            window.scrollTo({ top: currentY, behavior: 'instant' });
+            programmaticScrollUntil = Date.now() + 180;
+
+            if (t < 1) {
+                scrollAnimFrame = requestAnimationFrame(tick);
+            } else {
+                scrollAnimFrame = null;
+            }
+        }
+
+        scrollAnimFrame = requestAnimationFrame(tick);
+    }
+
     function getFeedPosts() {
         const rawPosts = Array.from(document.querySelectorAll('shreddit-feed shreddit-post'));
         return rawPosts.filter((post) => {
@@ -846,20 +892,13 @@
 
         let targetY;
         if (rect.height < availH - 32) {
-            // Центрируем пост в рабочей области экрана
             targetY = postTop - headerH - (availH - rect.height) / 2;
         } else {
-            // Если пост выше экрана — выравниваем по верхнему краю под шапкой
             targetY = postTop - headerH - 16;
         }
 
         targetY = Math.max(0, Math.round(targetY));
-        programmaticScrollUntil = Date.now() + 500;
-
-        window.scrollTo({
-            top: targetY,
-            behavior: smooth ? 'smooth' : 'auto'
-        });
+        smoothScrollTo(targetY, smooth ? 230 : 0);
     }
 
     function tryScrollWithinTallPost(direction) {
@@ -873,15 +912,13 @@
 
         if (direction > 0 && rect.bottom > window.innerHeight + 16) {
             const step = Math.min(availH * 0.65, rect.bottom - window.innerHeight + 24);
-            programmaticScrollUntil = Date.now() + 400;
-            window.scrollBy({ top: Math.round(step), behavior: 'smooth' });
+            smoothScrollTo(window.scrollY + step, 210);
             return true;
         }
 
         if (direction < 0 && rect.top < headerH - 16) {
             const step = Math.min(availH * 0.65, headerH + 16 - rect.top);
-            programmaticScrollUntil = Date.now() + 400;
-            window.scrollBy({ top: -Math.round(step), behavior: 'smooth' });
+            smoothScrollTo(window.scrollY - step, 210);
             return true;
         }
 
@@ -903,7 +940,7 @@
         const nextIndex = Math.max(0, Math.min(posts.length - 1, currentIndex + direction));
 
         if (direction > 0 && currentIndex === posts.length - 1) {
-            window.scrollBy({ top: 380, behavior: 'smooth' });
+            smoothScrollTo(window.scrollY + 380, 230);
             return;
         }
 
@@ -953,7 +990,7 @@
         }
 
         lastAbsDeltaY = absDelta;
-        wheelLockUntil = now + 380;
+        wheelLockUntil = now + 340;
         inertiaGuardUntil = now + 120;
 
         stepPost(e.deltaY > 0 ? 1 : -1);
@@ -979,32 +1016,33 @@
         if (isUserInteractingWithUI(document.activeElement) || isUserInteractingWithUI(e.target)) return;
         if (hasOpenModal()) return;
 
-        // Клавиша Z (или Alt+Z) — вкл/выкл Zen на любой раскладке
+        // Клавиша Z (или Alt+Z) — вкл/выкл Zen на любой раскладке (без автоповтора)
         if (e.code === 'KeyZ' && !e.shiftKey) {
             e.preventDefault();
-            toggleZenMode();
+            if (!e.repeat) toggleZenMode();
             return;
         }
 
         if (!isZenEnabled || e.altKey) return;
 
-        // Галереи и звук работают как в ленте, так и на странице поста (/comments/)
-        if (e.key === 'ArrowRight') {
-            if (stepActiveGallery(1)) {
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+            const dir = e.key === 'ArrowRight' ? 1 : -1;
+            const now = Date.now();
+            if (e.repeat && now < galleryRepeatLockUntil) {
+                e.preventDefault();
+                e.stopPropagation();
+                return;
+            }
+            if (stepActiveGallery(dir)) {
+                galleryRepeatLockUntil = now + 200;
                 e.preventDefault();
                 e.stopPropagation();
             }
             return;
         }
-        if (e.key === 'ArrowLeft') {
-            if (stepActiveGallery(-1)) {
-                e.preventDefault();
-                e.stopPropagation();
-            }
-            return;
-        }
+
         if (e.code === 'KeyM') {
-            if (toggleActiveVideoMute()) {
+            if (!e.repeat && toggleActiveVideoMute()) {
                 e.preventDefault();
                 e.stopPropagation();
             }
@@ -1013,19 +1051,29 @@
 
         if (!isFeedView()) return;
 
-        if (e.key === 'ArrowDown' || e.key === 'PageDown') {
+        if (e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === 'ArrowUp' || e.key === 'PageUp') {
             e.preventDefault();
             e.stopPropagation();
-            stepPost(1);
-        } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
-            e.preventDefault();
-            e.stopPropagation();
-            stepPost(-1);
+
+            const now = Date.now();
+            if (e.repeat && now < keyRepeatLockUntil) return;
+            keyRepeatLockUntil = now + (e.repeat ? 260 : 180);
+
+            const dir = (e.key === 'ArrowDown' || e.key === 'PageDown') ? 1 : -1;
+            stepPost(dir);
         } else if (e.key === 'Enter' || e.code === 'KeyO') {
-            if (openActivePost()) {
+            if (!e.repeat && openActivePost()) {
                 e.preventDefault();
                 e.stopPropagation();
             }
+        }
+    }
+
+    function onKeyUp(e) {
+        if (e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === 'ArrowUp' || e.key === 'PageUp') {
+            keyRepeatLockUntil = 0;
+        } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+            galleryRepeatLockUntil = 0;
         }
     }
 
@@ -1063,6 +1111,7 @@
         const orig = history[method];
         if (!orig || orig.__zenHooked) return;
         const wrapped = function (...args) {
+            cancelSmoothScroll();
             const res = orig.apply(this, args);
             closeSettingsPopover();
             setTimeout(syncState, 150);
@@ -1078,8 +1127,10 @@
 
         window.addEventListener('wheel', onWheel, { passive: false, capture: true });
         window.addEventListener('keydown', onKeyDown, { capture: true });
+        window.addEventListener('keyup', onKeyUp, { capture: true });
         window.addEventListener('scroll', onScroll, { passive: true });
         window.addEventListener('popstate', () => {
+            cancelSmoothScroll();
             closeSettingsPopover();
             setTimeout(syncState, 150);
         });
