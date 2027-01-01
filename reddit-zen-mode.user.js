@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         Reddit Zen Mode
 // @namespace    http://tampermonkey.net/
-// @version      1.0.3
-// @description  Добавляет розовую кнопку Zen в шапку Reddit. Скрывает боковые панели, рекламу и лишние элементы, центрирует ленту и включает плавную пошаговую навигацию по одному посту стрелками или колёсиком мыши.
-// @description:en Adds a clean pink Zen toggle in the Reddit header. Hides sidebars, ads, and clutter, centers the feed, and enables smooth one-post-at-a-time navigation via mouse wheel or keyboard arrows.
+// @version      1.0.5
+// @description  Добавляет розовую кнопку Zen в шапку Reddit. Скрывает боковые панели, рекламу и лишние элементы, центрирует ленту и включает плавную пошаговую навигацию по одному посту стрелками, пробелом или колёсиком мыши.
+// @description:en Adds a clean pink Zen toggle in the Reddit header. Hides sidebars, ads, and clutter, centers the feed, and enables smooth one-post-at-a-time navigation via mouse wheel, spacebar, or keyboard arrows.
 // @author       Herman Guilliman (hermanguilliman@proton.me)
 // @license      MIT
 // @icon         data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2216%22%20fill%3D%22%231a1a1b%22%2F%3E%3Ccircle%20cx%3D%2232%22%20cy%3D%2232%22%20r%3D%2217%22%20fill%3D%22none%22%20stroke%3D%22%23ff7eb3%22%20stroke-width%3D%226%22%20stroke-linecap%3D%22round%22%20stroke-dasharray%3D%2288%2022%22%20transform%3D%22rotate(-35%2032%2032)%22%2F%3E%3Ccircle%20cx%3D%2232%22%20cy%3D%2232%22%20r%3D%224.5%22%20fill%3D%22%23f48fb1%22%2F%3E%3C%2Fsvg%3E
@@ -36,7 +36,7 @@
         dimInactive: true,     // затемнять неактивные посты
         smartTallPosts: true,  // сначала докручивать длинный пост до конца
         autoPauseVideo: true,  // ставить видео на паузу при уходе с поста
-        pureZen: false         // скрывать счётчики кармы, флейры и награды
+        pureZen: false         // скрывать флейры и награды (счётчики остаются видны)
     };
 
     let settings = loadSettings();
@@ -251,6 +251,7 @@
         html.${ZEN_CLASS} shreddit-comment-tree-ad,
         html.${ZEN_CLASS} shreddit-async-loader[bundlename^="ad_"],
         html.${ZEN_CLASS} shreddit-async-loader[bundlename*="_ad_"],
+        html.${ZEN_CLASS} shreddit-async-loader[bundlename$="_ad"],
         html.${ZEN_CLASS} shreddit-async-loader[bundlename*="sidebar_ad"],
         html.${ZEN_CLASS} shreddit-app-selector,
         html.${ZEN_CLASS} [data-testid="get-app"],
@@ -364,17 +365,16 @@
             display: none !important;
         }
 
-        /* Уютное чтение комментариев в Zen-режиме */
+        /* Уютное чтение комментариев в Zen-режиме (отступ внизу страницы поста) */
         html.${ZEN_CLASS}:not(.reddit-zen-feed-mode) #main-content {
             padding-bottom: 20vh !important;
         }
 
-        /* --- Pure Zen: скрытие счётчиков, флейров и наград --- */
+        /* --- Pure Zen: скрытие флейров и наград (счётчики лайков и комментариев остаются) --- */
         html.${ZEN_CLASS}.${PURE_CLASS} shreddit-post-flair,
         html.${ZEN_CLASS}.${PURE_CLASS} shreddit-distinguished-post-tags,
         html.${ZEN_CLASS}.${PURE_CLASS} award-button,
-        html.${ZEN_CLASS}.${PURE_CLASS} [noun="award"],
-        html.${ZEN_CLASS}.${PURE_CLASS} [slot="credit-bar"] faceplate-number {
+        html.${ZEN_CLASS}.${PURE_CLASS} [noun="award"] {
             display: none !important;
         }
     `;
@@ -414,9 +414,8 @@
                 const s = document.createElement('style');
                 s.setAttribute('data-zen-pure', 'true');
                 s.textContent = `
-                    faceplate-number,
-                    [data-testid="post-comment-count"],
-                    award-button {
+                    award-button,
+                    [noun="award"] {
                         display: none !important;
                     }
                 `;
@@ -503,7 +502,7 @@
         pop.innerHTML = `
             <div class="zen-pop-title">
                 <span>Настройки Zen</span>
-                <span style="font-size:11px;opacity:0.65;font-weight:500;">v1.0.3</span>
+                <span style="font-size:11px;opacity:0.65;font-weight:500;">v1.0.5</span>
             </div>
             <div class="zen-pop-row">
                 <span>Ширина ленты</span>
@@ -526,13 +525,13 @@
                 <input type="checkbox" data-setting="autoPauseVideo">
             </label>
             <label class="zen-switch-row">
-                <span>Pure Zen (скрыть карму/флейры)</span>
+                <span>Pure Zen (скрыть флейры и награды)</span>
                 <input type="checkbox" data-setting="pureZen">
             </label>
             <div class="zen-pop-hints">
-                <b>↑ / ↓</b> — посты · <b>← / →</b> — фото в галерее<br>
+                <b>↑ / ↓ / Space</b> — посты · <b>← / →</b> — фото в галерее<br>
                 <b>M</b> — звук · <b>Enter / O</b> — открыть<br>
-                <b>Z</b> — вкл/выкл · <b>Esc</b> — выход
+                Вкл/выкл — по кнопке <b>Zen</b> в шапке
             </div>
         `;
 
@@ -968,23 +967,12 @@
             if (pop && pop.getAttribute('data-open') === 'true') {
                 e.preventDefault();
                 closeSettingsPopover();
-                return;
-            }
-            if (isZenEnabled && !hasOpenModal()) {
-                e.preventDefault();
-                toggleZenMode(false);
             }
             return;
         }
 
         if (isUserInteractingWithUI(document.activeElement) || isUserInteractingWithUI(e.target)) return;
         if (hasOpenModal()) return;
-
-        if (e.code === 'KeyZ' && !e.shiftKey) {
-            e.preventDefault();
-            if (!e.repeat) toggleZenMode();
-            return;
-        }
 
         if (!isZenEnabled || e.altKey) return;
 
@@ -1014,7 +1002,12 @@
 
         if (!isFeedView()) return;
 
-        if (e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === 'ArrowUp' || e.key === 'PageUp') {
+        const isSpace = e.code === 'Space' || e.key === ' ';
+        if (
+            e.key === 'ArrowDown' || e.key === 'PageDown' ||
+            e.key === 'ArrowUp' || e.key === 'PageUp' ||
+            isSpace
+        ) {
             e.preventDefault();
             e.stopPropagation();
 
@@ -1023,7 +1016,9 @@
             // 450 мс даёт нативному behavior:'smooth' полностью и плавно завершиться
             keyRepeatLockUntil = now + 450;
 
-            const dir = (e.key === 'ArrowDown' || e.key === 'PageDown') ? 1 : -1;
+            const dir = isSpace
+                ? (e.shiftKey ? -1 : 1)
+                : ((e.key === 'ArrowDown' || e.key === 'PageDown') ? 1 : -1);
             stepPost(dir);
         } else if (e.key === 'Enter' || e.code === 'KeyO') {
             if (!e.repeat && openActivePost()) {
@@ -1034,7 +1029,11 @@
     }
 
     function onKeyUp(e) {
-        if (e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === 'ArrowUp' || e.key === 'PageUp') {
+        if (
+            e.key === 'ArrowDown' || e.key === 'PageDown' ||
+            e.key === 'ArrowUp' || e.key === 'PageUp' ||
+            e.code === 'Space' || e.key === ' '
+        ) {
             keyRepeatLockUntil = 0;
         } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
             galleryRepeatLockUntil = 0;
